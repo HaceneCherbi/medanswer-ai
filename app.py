@@ -112,7 +112,7 @@ def configure_page() -> None:
             --radius: 8px;
         }
 
-        html, body, [class*="css"], .stApp {
+        html, body, .stApp {
             font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             background-color: var(--bg-app);
             color: var(--text-primary);
@@ -414,7 +414,34 @@ def configure_page() -> None:
             background-color: var(--surface);
         }
 
-        /* Input Helpers */
+        /* Input Helpers & Crisp White Input Text */
+        div[data-testid="stTextArea"] label,
+        div[data-testid="stTextInput"] label,
+        div[data-testid="stSelectbox"] label {
+            color: var(--navy-primary) !important;
+            font-weight: 600 !important;
+            font-size: 0.9rem !important;
+        }
+        div[data-testid="stTextArea"] textarea,
+        div[data-testid="stTextInput"] input {
+            color: #FFFFFF !important;
+            background-color: var(--navy-primary) !important;
+            caret-color: #FFFFFF !important;
+            border: 1px solid var(--navy-secondary) !important;
+            border-radius: var(--radius) !important;
+            font-size: 0.92rem !important;
+            line-height: 1.55 !important;
+        }
+        div[data-testid="stTextArea"] textarea::placeholder,
+        div[data-testid="stTextInput"] input::placeholder {
+            color: #CBD5E1 !important;
+            opacity: 0.85 !important;
+        }
+        div[data-testid="stTextArea"] textarea:focus,
+        div[data-testid="stTextInput"] input:focus {
+            border-color: var(--cyan-accent) !important;
+            box-shadow: 0 0 0 1px var(--cyan-accent) !important;
+        }
         .char-counter {
             font-size: 0.76rem;
             color: var(--text-secondary);
