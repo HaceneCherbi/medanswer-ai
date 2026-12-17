@@ -806,8 +806,12 @@ def render_analyzer_page() -> None:
             st.session_state["is_analyzing"] = True
             try:
                 with st.spinner("Loading local model and running inference..."):
-                    get_cached_model()
-                    prediction = predict_pubmedqa(context=ctx_clean, question=q_clean)
+                    cached_model = get_cached_model()
+                    prediction = predict_pubmedqa(
+                        context=ctx_clean,
+                        question=q_clean,
+                        loaded_model=cached_model,
+                    )
                 st.session_state["last_prediction"] = prediction
             except ValueError as exc:
                 st.warning(str(exc))

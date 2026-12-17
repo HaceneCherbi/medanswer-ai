@@ -6,6 +6,7 @@ adapter from hacene0602/pubmedqa-grpo using Hugging Face Transformers and PEFT.
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import re
@@ -73,12 +74,13 @@ class PredictionResult:
 
 
 def resolve_device_and_dtype() -> tuple[torch.device, torch.dtype]:
-    """Select CUDA when available (with bf16/fp16), otherwise CPU (fp32)."""
+    """Select memory-efficient dtype: bf16/fp16 on CUDA, bfloat16 on CPU."""
     if torch.cuda.is_available():
         device = torch.device("cuda")
         dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
         return device, dtype
-    return torch.device("cpu"), torch.float32
+    # Use bfloat16 on CPU to halve model weight RAM (~50% reduction vs float32).
+    return torch.device("cpu"), torch.bfloat16
 
 
 def get_device_summary() -> str:
@@ -116,6 +118,9 @@ def load_medanswer_model(
     5. Set evaluation mode on the target device (CUDA or CPU).
     """
     device, dtype = resolve_device_and_dtype()
+    if device.type == "cpu":
+        # Bound CPU thread pools to limit per-thread memory arenas in cloud containers.
+        torch.set_num_threads(min(4, os.cpu_count() or 2))
     token_kwargs = {"token": HF_TOKEN} if HF_TOKEN else {}
 
     try:
@@ -160,6 +165,7 @@ def load_medanswer_model(
         )
         peft_model.to(device)
         peft_model.eval()
+        gc.collect()
     except Exception as exc:
         raise ModelLoadError(
             f"Failed to attach LoRA adapter '{adapter_repo_id}': {exc}"
@@ -234,8 +240,9 @@ def extract_label(generated_text: str) -> ValidLabel:
 def predict_pubmedqa(
     context: str,
     question: str,
-    max_new_tokens: int = 16,
-    max_input_tokens: int = 2048,
+    max_new_tokens: int = 8,
+    max_input_tokens: int = 1024,
+    loaded_model: LoadedMedAnswerModel | None = None,
 ) -> PredictionResult:
     """Run local inference with the cached GRPO LoRA model and return a prediction."""
     if not context or not context.strip():
@@ -243,11 +250,14 @@ def predict_pubmedqa(
     if not question or not question.strip():
         raise ValueError("Research question must not be empty.")
 
-    loaded = load_medanswer_model()
+    loaded = loaded_model if loaded_model is not None else load_medanswer_model()
     prompt = build_prompt(loaded.tokenizer, context=context, question=question)
 
     device = next(loaded.model.parameters()).device
     start_time = time.perf_counter()
+    inputs = None
+    output_ids = None
+    generated_tokens = None
 
     try:
         inputs = loaded.tokenizer(
@@ -264,6 +274,7 @@ def predict_pubmedqa(
                 **inputs,
                 max_new_tokens=max_new_tokens,
                 do_sample=False,
+                use_cache=True,
                 pad_token_id=loaded.tokenizer.pad_token_id,
                 eos_token_id=loaded.tokenizer.eos_token_id,
             )
@@ -277,6 +288,9 @@ def predict_pubmedqa(
         if isinstance(exc, InferenceError):
             raise
         raise InferenceError(f"Local inference failed: {exc}") from exc
+    finally:
+        del inputs, output_ids, generated_tokens
+        gc.collect()
 
     elapsed = time.perf_counter() - start_time
     label = extract_label(raw_output)
